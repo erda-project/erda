@@ -1183,10 +1183,20 @@ func (r *Runtime) Delete(operator user.ID, orgID uint64, runtimeID uint64) (*api
 		// already marked
 		return dbclient.ConvertRuntimeDTO(runtime, app), nil
 	}
-	if runtime.FileToken != "" {
-		if _, err = r.bdl.InvalidateOAuth2Token(apistructs.OAuth2TokenInvalidateRequest{AccessToken: runtime.FileToken}); err != nil {
+	// The runtime row is the source of truth for the file token: read it from
+	// the row so the token is revoked even when the loaded model has no value.
+	fileToken, err := r.db.GetRuntimeFileToken(runtimeID)
+	if err != nil {
+		logrus.Errorf("failed to read the file token of runtime %d: %v", runtimeID, err)
+	}
+	if fileToken != "" {
+		logrus.Infof("revoking the file token of runtime %d", runtime.ID)
+		if _, err = r.bdl.InvalidateOAuth2Token(apistructs.OAuth2TokenInvalidateRequest{AccessToken: fileToken}); err != nil {
 			logrus.Errorf("failed to invalidate openapi oauth2 token of runtime %v, token: %v, err: %v",
-				runtime.ID, runtime.FileToken, err)
+				runtime.ID, fileToken, err)
+		}
+		if err := r.db.DeleteTokenCompat(fileToken); err != nil {
+			logrus.Errorf("failed to revoke the legacy file token of runtime %v: %v", runtime.ID, err)
 		}
 	}
 	// set status to DELETING

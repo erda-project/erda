@@ -30,10 +30,7 @@ import (
 	"gopkg.in/oauth2.v3/utils/uuid"
 
 	"github.com/erda-project/erda/apistructs"
-)
-
-const (
-	JWTKey = "openapi_oauth2_token_secret"
+	"github.com/erda-project/erda/pkg/oauth2/compatstore"
 )
 
 // JWTAccessClaims jwt claims
@@ -239,5 +236,44 @@ func ParseJWTAccess(access string) (*JWTAccessClaims, error) {
 			return claims, nil
 		}
 	}
+	if claims, ok := whitelistedClaims(access); ok {
+		return claims, nil
+	}
 	return nil, fmt.Errorf("invalid access token")
+}
+
+// IsWhitelisted reports whether the token is still accepted because it was
+// issued before the platform signing key existed. Such tokens can be revoked
+// by removing their whitelist row.
+func IsWhitelisted(access string) bool {
+	_, ok := whitelistedClaims(access)
+	return ok
+}
+
+// whitelistedClaims accepts a legacy token when its hash is whitelisted. The
+// signature cannot be checked, so the claims are parsed without verification
+// and the parts that still protect the token are enforced here: expiry and the
+// client the token was issued for.
+func whitelistedClaims(access string) (*JWTAccessClaims, bool) {
+	claims := &JWTAccessClaims{}
+	token, _, err := new(jwt.Parser).ParseUnverified(access, claims)
+	if err != nil {
+		return nil, false
+	}
+	// Tokens signed by the platform key carry a kid and must verify with it.
+	if _, hasKid := token.Header["kid"]; hasKid {
+		return nil, false
+	}
+	if err := claims.Valid(); err != nil {
+		return nil, false
+	}
+	clientID, whitelisted, err := compatstore.Open().ClientID(access)
+	if err != nil {
+		logrus.Errorf("failed to look up the token compatibility whitelist: %v", err)
+		return nil, false
+	}
+	if !whitelisted || claims.Audience != clientID {
+		return nil, false
+	}
+	return claims, true
 }

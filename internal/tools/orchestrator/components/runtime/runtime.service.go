@@ -95,6 +95,18 @@ func (r *Service) Delete(operator user.ID, orgID uint64, runtimeID uint64) (*pb.
 		// already marked
 		return convertRuntimeToPB(runtime, app), nil
 	}
+	// The runtime file token is only used by the runtime itself, so it must not
+	// survive the runtime. Legacy tokens are revoked by dropping their
+	// compatibility whitelist entry; tokens signed with the platform key are
+	// revoked by invalidating them in the token store.
+	if runtime.FileToken != "" {
+		if _, err := r.bundle.InvalidateOAuth2Token(apistructs.OAuth2TokenInvalidateRequest{AccessToken: runtime.FileToken}); err != nil {
+			logrus.Errorf("failed to invalidate the file token of runtime %d: %v", runtime.ID, err)
+		}
+		if err := r.db.DeleteTokenCompat(runtime.FileToken); err != nil {
+			logrus.Errorf("failed to revoke the legacy file token of runtime %d: %v", runtime.ID, err)
+		}
+	}
 	// set status to DELETING
 	runtime.LegacyStatus = dbclient.LegacyStatusDeleting
 	if err := r.db.UpdateRuntime(runtime); err != nil {

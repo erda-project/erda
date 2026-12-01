@@ -19,7 +19,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -36,9 +35,9 @@ import (
 	"github.com/erda-project/erda/internal/core/file/filetypes"
 	"github.com/erda-project/erda/internal/core/legacy/services/apierrors"
 	"github.com/erda-project/erda/internal/pkg/user"
-	"github.com/erda-project/erda/pkg/oauth2"
 	"github.com/erda-project/erda/pkg/http/httpserver"
 	"github.com/erda-project/erda/pkg/http/httpserver/errorresp"
+	"github.com/erda-project/erda/pkg/oauth2"
 	"github.com/erda-project/erda/pkg/strutil"
 )
 
@@ -212,7 +211,9 @@ func (p *provider) DownloadFile(rw http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if isLegacyRuntimeFileToken(claims) {
-				if !legacyRuntimeFileCompat() {
+				// Only tokens that predate the platform signing key are
+				// whitelisted, so they are the only unscoped ones allowed.
+				if !oauth2.IsWhitelisted(token) {
 					statusCode = http.StatusForbidden
 					err = errors.Errorf("legacy runtime file token is not allowed, redeploy the runtime to refresh its token")
 					return
@@ -258,10 +259,6 @@ func isLegacyRuntimeFileToken(claims *oauth2.JWTAccessClaims) bool {
 	}
 	return lookupMetadata(claims.Payload.Metadata, "runtimeid") != "" &&
 		lookupMetadata(claims.Payload.Metadata, "fileids") == ""
-}
-
-func legacyRuntimeFileCompat() bool {
-	return os.Getenv("FILE_TOKEN_LEGACY_COMPAT") != "false"
 }
 
 func runtimeFileAllowed(claims *oauth2.JWTAccessClaims, uuid string) bool {

@@ -156,6 +156,20 @@ func (mr *MockDBServiceMockRecorder) UpdateRuntime(arg0 interface{}) *gomock.Cal
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateRuntime", reflect.TypeOf((*MockDBService)(nil).UpdateRuntime), arg0)
 }
 
+// DeleteTokenCompat mocks base method.
+func (m *MockDBService) DeleteTokenCompat(arg0 string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteTokenCompat", arg0)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteTokenCompat indicates an expected call of DeleteTokenCompat.
+func (mr *MockDBServiceMockRecorder) DeleteTokenCompat(arg0 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteTokenCompat", reflect.TypeOf((*MockDBService)(nil).DeleteTokenCompat), arg0)
+}
+
 // MockBundleService is a mock of BundleService interface.
 type MockBundleService struct {
 	ctrl     *gomock.Controller
@@ -192,6 +206,21 @@ func (m *MockBundleService) CheckPermission(arg0 *apistructs.PermissionCheckRequ
 func (mr *MockBundleServiceMockRecorder) CheckPermission(arg0 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CheckPermission", reflect.TypeOf((*MockBundleService)(nil).CheckPermission), arg0)
+}
+
+// InvalidateOAuth2Token mocks base method.
+func (m *MockBundleService) InvalidateOAuth2Token(arg0 apistructs.OAuth2TokenInvalidateRequest) (*apistructs.OAuth2Token, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InvalidateOAuth2Token", arg0)
+	ret0, _ := ret[0].(*apistructs.OAuth2Token)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// InvalidateOAuth2Token indicates an expected call of InvalidateOAuth2Token.
+func (mr *MockBundleServiceMockRecorder) InvalidateOAuth2Token(arg0 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InvalidateOAuth2Token", reflect.TypeOf((*MockBundleService)(nil).InvalidateOAuth2Token), arg0)
 }
 
 // GetApp mocks base method.

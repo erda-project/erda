@@ -50,7 +50,7 @@ func signWith(t *testing.T, key []byte, kid string) string {
 	return signed
 }
 
-func TestKeyRingVerifyCurrentPreviousLegacy(t *testing.T) {
+func TestKeyRingVerifiesCurrentAndPrevious(t *testing.T) {
 	current := newTestKey(t, 1)
 	previous := newTestKey(t, 64)
 	ring := &KeyRing{
@@ -59,7 +59,6 @@ func TestKeyRingVerifyCurrentPreviousLegacy(t *testing.T) {
 		previous:          previous,
 		previousID:        fingerprint(previous),
 		previousExpiresAt: time.Now().Add(time.Hour),
-		allowLegacy:       true,
 	}
 	SetDefaultKeyRing(ring)
 
@@ -68,9 +67,6 @@ func TestKeyRingVerifyCurrentPreviousLegacy(t *testing.T) {
 	}
 	if _, err := ParseJWTAccess(signWith(t, previous, ring.previousID)); err != nil {
 		t.Fatalf("previous key should verify inside the window: %v", err)
-	}
-	if _, err := ParseJWTAccess(signWith(t, []byte(JWTKey), "")); err != nil {
-		t.Fatalf("legacy key should verify when allowed: %v", err)
 	}
 	if _, err := ParseJWTAccess(signWith(t, newTestKey(t, 128), "")); err == nil {
 		t.Fatal("unknown key must not verify")
@@ -86,25 +82,36 @@ func TestKeyRingPreviousExpiry(t *testing.T) {
 		previous:          previous,
 		previousID:        fingerprint(previous),
 		previousExpiresAt: time.Now().Add(-time.Minute),
-		allowLegacy:       false,
 	}
 	SetDefaultKeyRing(ring)
 
 	if _, err := ParseJWTAccess(signWith(t, previous, ring.previousID)); err == nil {
 		t.Fatal("expired previous key must not verify")
 	}
-	if _, err := ParseJWTAccess(signWith(t, []byte(JWTKey), "")); err == nil {
-		t.Fatal("legacy key must not verify when disabled")
-	}
 }
 
 func TestKeyRingRejectsKidMismatch(t *testing.T) {
 	current := newTestKey(t, 1)
-	ring := &KeyRing{current: current, currentID: fingerprint(current), allowLegacy: false}
+	ring := &KeyRing{current: current, currentID: fingerprint(current)}
 	SetDefaultKeyRing(ring)
 
 	if _, err := ParseJWTAccess(signWith(t, current, "deadbeef")); err == nil {
 		t.Fatal("token with mismatched kid must not verify")
+	}
+}
+
+func TestParseJWTAccessRejectsKidlessTokenOutsideTheWhitelist(t *testing.T) {
+	current := newTestKey(t, 1)
+	SetDefaultKeyRing(&KeyRing{current: current, currentID: fingerprint(current)})
+
+	// The previous hardcoded signing key is gone, so a kid-less token can only
+	// be accepted through the compatibility whitelist, which the test database
+	// does not provide.
+	if _, err := ParseJWTAccess(signWith(t, []byte("openapi_oauth2_token_secret"), "")); err == nil {
+		t.Fatal("kid-less token must not verify without a whitelist entry")
+	}
+	if IsWhitelisted(signWith(t, []byte("openapi_oauth2_token_secret"), "")) {
+		t.Fatal("kid-less token must not be whitelisted in a test environment")
 	}
 }
 

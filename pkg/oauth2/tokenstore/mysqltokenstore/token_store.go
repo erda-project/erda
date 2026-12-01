@@ -29,6 +29,7 @@ import (
 
 	"github.com/erda-project/erda-proto-go/core/token/pb"
 	"github.com/erda-project/erda/pkg/database/dbengine"
+	"github.com/erda-project/erda/pkg/oauth2/compatstore"
 )
 
 // TODO: Move pkg to core-services
@@ -237,6 +238,11 @@ func (s *TokenStore) RemoveByAccess(access string) error {
 	err := s.db.Scopes(Oauth2Type).Where("access_key = ?", access).Delete(&TokenStoreItem{}).Error
 	if err != nil && err != gorm.ErrRecordNotFound {
 		return err
+	}
+	// A revoked token must not stay usable through the compatibility
+	// whitelist, so drop that entry in the same call.
+	if err := compatstore.Open().Delete(access); err != nil {
+		logrus.Errorf("failed to remove access token from the compatibility whitelist: %v", err)
 	}
 	return nil
 }

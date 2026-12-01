@@ -33,6 +33,7 @@ import (
 	"gopkg.in/oauth2.v3/server"
 
 	"github.com/erda-project/erda/pkg/oauth2/clientstore/mysqlclientstore"
+	"github.com/erda-project/erda/pkg/oauth2/compatstore"
 	"github.com/erda-project/erda/pkg/oauth2/tokenstore/mysqltokenstore"
 )
 
@@ -67,6 +68,15 @@ func NewOAuth2Server() *OAuth2Server {
 	}
 	SetDefaultKeyRing(keyRing)
 	manager.MapAccessGenerate(NewJWTAccessGenerate(keyRing.CurrentKey(), jwt.SigningMethodHS512))
+
+	// Tokens issued before the platform signing key existed stay valid only
+	// while they are whitelisted. Backfill on every start so tokens issued
+	// during the rollout of this release are covered as well.
+	if added, err := compatstore.Open().Backfill(); err != nil {
+		logrus.Errorf("failed to backfill the token compatibility whitelist: %v", err)
+	} else if added > 0 {
+		logrus.Infof("whitelisted %d legacy access tokens for compatibility", added)
+	}
 
 	srv := server.NewDefaultServer(manager)
 	srv.SetAllowGetAccessRequest(false) // POST

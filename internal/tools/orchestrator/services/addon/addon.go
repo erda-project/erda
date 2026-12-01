@@ -1586,6 +1586,9 @@ func (a *Addon) Delete(userID, routingInstanceID string) error {
 	if addonInstance == nil || addonInstance.ID == "" {
 		return nil
 	}
+	if addonInstance.AddonName == apistructs.AddonSourcecov {
+		a.revokeSourcecovToken(addonInstance)
+	}
 	// 判断 instanceID 对应引用关系是否存在，若不存在，可物理删除 addon
 	count, err = a.db.GetAttachmentCountByInstanceID(routingInstance.RealInstance)
 	if err != nil {

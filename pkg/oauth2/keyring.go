@@ -26,11 +26,10 @@ import (
 )
 
 const (
-	EnvSigningKey          = "OAUTH2_JWT_SIGNING_KEY"
-	EnvSigningKeyPrevious  = "OAUTH2_JWT_SIGNING_KEY_PREVIOUS"
-	EnvPreviousExpiresAt   = "OAUTH2_JWT_PREVIOUS_KEY_EXPIRES_AT"
-	EnvAllowLegacyKey      = "OAUTH2_JWT_ALLOW_LEGACY_KEY"
-	minSigningKeyByteSize  = 32
+	EnvSigningKey         = "OAUTH2_JWT_SIGNING_KEY"
+	EnvSigningKeyPrevious = "OAUTH2_JWT_SIGNING_KEY_PREVIOUS"
+	EnvPreviousExpiresAt  = "OAUTH2_JWT_PREVIOUS_KEY_EXPIRES_AT"
+	minSigningKeyByteSize = 32
 )
 
 type keyCandidate struct {
@@ -46,7 +45,6 @@ type KeyRing struct {
 	previous          []byte
 	previousID        string
 	previousExpiresAt time.Time
-	allowLegacy       bool
 }
 
 var (
@@ -66,9 +64,8 @@ func LoadKeyRingFromEnv() (*KeyRing, error) {
 		return nil, fmt.Errorf("invalid %s: %w", EnvSigningKey, err)
 	}
 	ring := &KeyRing{
-		current:     currentKey,
-		currentID:   fingerprint(currentKey),
-		allowLegacy: os.Getenv(EnvAllowLegacyKey) != "false",
+		current:   currentKey,
+		currentID: fingerprint(currentKey),
 	}
 	if previous := strings.TrimSpace(os.Getenv(EnvSigningKeyPrevious)); previous != "" {
 		previousKey, err := decodeKey(previous)
@@ -133,10 +130,6 @@ func (k *KeyRing) VerifyCandidates() []keyCandidate {
 	candidates := []keyCandidate{{ID: k.currentID, Key: k.current}}
 	if len(k.previous) > 0 && (k.previousExpiresAt.IsZero() || time.Now().Before(k.previousExpiresAt)) {
 		candidates = append(candidates, keyCandidate{ID: k.previousID, Key: k.previous})
-	}
-	if k.allowLegacy {
-		legacy := []byte(JWTKey)
-		candidates = append(candidates, keyCandidate{ID: fingerprint(legacy), Key: legacy})
 	}
 	return candidates
 }

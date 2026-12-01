@@ -30,6 +30,10 @@ func (d *dbServiceImpl) UpdateRuntime(runtime *dbclient.Runtime) error {
 	return d.db.UpdateRuntime(runtime)
 }
 
+func (d *dbServiceImpl) DeleteTokenCompat(accessToken string) error {
+	return d.db.DeleteTokenCompat(accessToken)
+}
+
 func (d *dbServiceImpl) GetRuntime(id uint64) (*dbclient.Runtime, error) {
 	return d.db.GetRuntime(id)
 }

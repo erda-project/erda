@@ -23,4 +23,5 @@ type BundleService interface {
 	GetCluster(name string) (*apistructs.ClusterInfo, error)
 	InspectServiceGroupWithTimeout(namespace string, name string) (*apistructs.ServiceGroup, error)
 	GetApp(id uint64) (*apistructs.ApplicationDTO, error)
+	InvalidateOAuth2Token(req apistructs.OAuth2TokenInvalidateRequest) (*apistructs.OAuth2Token, error)
 }
