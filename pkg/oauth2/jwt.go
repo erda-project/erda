@@ -58,6 +58,7 @@ func NewJWTAccessGenerate(key []byte, method jwt.SigningMethod) *JWTAccessGenera
 	return &JWTAccessGenerate{
 		SignedKey:    key,
 		SignedMethod: method,
+		KeyID:        fingerprint(key),
 	}
 }
 
@@ -65,6 +66,7 @@ func NewJWTAccessGenerate(key []byte, method jwt.SigningMethod) *JWTAccessGenera
 type JWTAccessGenerate struct {
 	SignedKey    []byte
 	SignedMethod jwt.SigningMethod
+	KeyID        string
 }
 
 // Token based on the UUID generated token
@@ -110,6 +112,9 @@ func (a *JWTAccessGenerate) Token(data *oauth2.GenerateBasic, isGenRefresh bool)
 	claims.Payload = payload
 
 	token := jwt.NewWithClaims(a.SignedMethod, claims)
+	if a.KeyID != "" {
+		token.Header["kid"] = a.KeyID
+	}
 	var key interface{}
 	if a.isEs() {
 		v, err := jwt.ParseECPrivateKeyFromPEM(a.SignedKey)
@@ -213,18 +218,25 @@ func (a *JWTAccessGenerate) isHs() bool {
 }
 
 func ParseJWTAccess(access string) (*JWTAccessClaims, error) {
-	var claims JWTAccessClaims
-	token, err := jwt.ParseWithClaims(access, &claims, func(t *jwt.Token) (key interface{}, err error) {
-		key = []byte(JWTKey)
-		return
-	})
+	ring, err := defaultRing()
 	if err != nil {
-		logrus.Errorf("failed to parse jwt access token, access: %s, err: %v", access, err)
+		logrus.Errorf("jwt key ring is not configured: %v", err)
 		return nil, fmt.Errorf("invalid access token")
 	}
-
-	if !token.Valid {
-		return nil, err
+	for _, candidate := range ring.VerifyCandidates() {
+		claims := &JWTAccessClaims{}
+		token, err := jwt.ParseWithClaims(access, claims, func(t *jwt.Token) (interface{}, error) {
+			if t.Method != jwt.SigningMethodHS512 {
+				return nil, fmt.Errorf("unexpected signing method %v", t.Header["alg"])
+			}
+			if kid, ok := t.Header["kid"].(string); ok && kid != "" && kid != candidate.ID {
+				return nil, fmt.Errorf("kid mismatch")
+			}
+			return candidate.Key, nil
+		})
+		if err == nil && token.Valid {
+			return claims, nil
+		}
 	}
-	return &claims, nil
+	return nil, fmt.Errorf("invalid access token")
 }

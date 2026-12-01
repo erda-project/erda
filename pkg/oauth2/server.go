@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -60,7 +61,12 @@ func NewOAuth2Server() *OAuth2Server {
 	manager.MustTokenStorage(mysqltokenstore.NewTokenStore(mysqltokenstore.WithTokenStoreGCInterval(time.Second * 30)))
 
 	// jwt token generate
-	manager.MapAccessGenerate(NewJWTAccessGenerate([]byte(JWTKey), jwt.SigningMethodHS512))
+	keyRing, err := LoadKeyRingFromEnv()
+	if err != nil {
+		panic(fmt.Errorf("oauth2 jwt signing key is not ready: %w", err))
+	}
+	SetDefaultKeyRing(keyRing)
+	manager.MapAccessGenerate(NewJWTAccessGenerate(keyRing.CurrentKey(), jwt.SigningMethodHS512))
 
 	srv := server.NewDefaultServer(manager)
 	srv.SetAllowGetAccessRequest(false) // POST
