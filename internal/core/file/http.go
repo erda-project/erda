@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -210,6 +211,18 @@ func (p *provider) DownloadFile(rw http.ResponseWriter, r *http.Request) {
 				}
 				return
 			}
+			if isLegacyRuntimeFileToken(claims) {
+				if !legacyRuntimeFileCompat() {
+					statusCode = http.StatusForbidden
+					err = errors.Errorf("legacy runtime file token is not allowed, redeploy the runtime to refresh its token")
+					return
+				}
+				logrus.Warnf("legacy runtime file token used for file %s, the token has no file whitelist", uuid)
+				if _, err = p.fileService.DownloadFile(rw, file); err != nil {
+					return
+				}
+				return
+			}
 		}
 		if !p.Cfg.Security.DisableFileDownloadPermissionValidate {
 			_, err = user.GetIdentityInfo(r)
@@ -235,6 +248,20 @@ func isRuntimeFileToken(claims *oauth2.JWTAccessClaims) bool {
 	}
 	return lookupMetadata(claims.Payload.Metadata, "runtimeid") != "" &&
 		lookupMetadata(claims.Payload.Metadata, "fileids") != ""
+}
+
+// isLegacyRuntimeFileToken matches tokens issued before the file whitelist
+// existed, so they can keep working during the migration window.
+func isLegacyRuntimeFileToken(claims *oauth2.JWTAccessClaims) bool {
+	if claims == nil || claims.Audience != "orchestrator" {
+		return false
+	}
+	return lookupMetadata(claims.Payload.Metadata, "runtimeid") != "" &&
+		lookupMetadata(claims.Payload.Metadata, "fileids") == ""
+}
+
+func legacyRuntimeFileCompat() bool {
+	return os.Getenv("FILE_TOKEN_LEGACY_COMPAT") != "false"
 }
 
 func runtimeFileAllowed(claims *oauth2.JWTAccessClaims, uuid string) bool {

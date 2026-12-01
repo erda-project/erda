@@ -19,6 +19,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"strconv"
 	"time"
 
 	"github.com/pkg/errors"
@@ -38,6 +39,9 @@ type CodeCoverage struct {
 	bdl       *bundle.Bundle
 	envConfig *environment.EnvConfig
 }
+
+// ErrOrgMismatch is returned when a token tries to touch another org's record.
+var ErrOrgMismatch = errors.New("code coverage record does not belong to the caller organization")
 
 type Option func(*CodeCoverage)
 
@@ -179,6 +183,9 @@ func (svc *CodeCoverage) ReadyCallBack(req apistructs.CodeCoverageUpdateRequest)
 	if err != nil {
 		return err
 	}
+	if err := svc.checkOrgAccess(record.ProjectID, req.OrgID); err != nil {
+		return err
+	}
 	if record.Status == apistructs.CancelStatus {
 		return nil
 	}
@@ -196,6 +203,9 @@ func (svc *CodeCoverage) ReadyCallBack(req apistructs.CodeCoverageUpdateRequest)
 func (svc *CodeCoverage) EndCallBack(req apistructs.CodeCoverageUpdateRequest) error {
 	record, err := svc.db.GetCodeCoverageByID(req.ID)
 	if err != nil {
+		return err
+	}
+	if err := svc.checkOrgAccess(record.ProjectID, req.OrgID); err != nil {
 		return err
 	}
 
@@ -286,6 +296,9 @@ func simpleRun(dir string, name string, arg ...string) error {
 func (svc *CodeCoverage) ReportCallBack(req apistructs.CodeCoverageUpdateRequest) error {
 	record, err := svc.db.GetCodeCoverageByID(req.ID)
 	if err != nil {
+		return err
+	}
+	if err := svc.checkOrgAccess(record.ProjectID, req.OrgID); err != nil {
 		return err
 	}
 	reportStatus := apistructs.CodeCoverageExecStatus(req.Status)
@@ -381,7 +394,26 @@ func (svc *CodeCoverage) JudgeSourcecovAddon(projectID uint64, orgID uint64, wor
 	return false, nil
 }
 
-func (svc *CodeCoverage) GetCodeCoverageRecordStatus(projectID uint64, workspace string) (*apistructs.CodeCoverageExecRecordDetail, error) {
+// checkOrgAccess ensures the caller identity belongs to the project's org.
+// orgID is empty for user sessions that were already authorized upstream.
+func (svc *CodeCoverage) checkOrgAccess(projectID uint64, orgID string) error {
+	if orgID == "" {
+		return nil
+	}
+	project, err := svc.bdl.GetProject(projectID)
+	if err != nil {
+		return err
+	}
+	if strconv.FormatUint(project.OrgID, 10) != orgID {
+		return ErrOrgMismatch
+	}
+	return nil
+}
+
+func (svc *CodeCoverage) GetCodeCoverageRecordStatus(projectID uint64, workspace, orgID string) (*apistructs.CodeCoverageExecRecordDetail, error) {
+	if err := svc.checkOrgAccess(projectID, orgID); err != nil {
+		return nil, err
+	}
 	var req = apistructs.CodeCoverageListRequest{
 		PageSize:  1,
 		PageNo:    1,

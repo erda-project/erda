@@ -185,6 +185,8 @@ func checkWorkspace(workspace string) error {
 type CodeCoverageUpdateRequest struct {
 	IdentityInfo
 
+	// OrgID is taken from the authenticated token header, never from the body.
+	OrgID         string `json:"-"`
 	ID            uint64 `json:"id"`
 	Status        string `json:"status"`
 	Msg           string `json:"msg"`
