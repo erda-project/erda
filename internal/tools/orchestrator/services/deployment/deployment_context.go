@@ -1715,7 +1715,7 @@ func (fsm *DeployFSMContext) convertService(serviceName string, service *diceyml
 		service.ImageUsername = nexususer.Name
 	}
 	if len(groupFileconfigs) > 0 {
-		if err := fsm.generateRuntimeFileToken(); err != nil {
+		if err := fsm.generateRuntimeFileToken(fileIDsOf(groupFileconfigs)); err != nil {
 			return nil, nil, err
 		}
 		// TODO: diceyml add dependon: openapi
@@ -1730,7 +1730,7 @@ func (fsm *DeployFSMContext) convertService(serviceName string, service *diceyml
 	}
 	return usedAddonInsMap, usedAddonTenantMap, nil
 }
-func (fsm *DeployFSMContext) generateRuntimeFileToken() error {
+func (fsm *DeployFSMContext) generateRuntimeFileToken(fileIDs []string) error {
 	if fsm.Runtime.FileToken != "" {
 		return nil
 	}
@@ -1750,6 +1750,7 @@ func (fsm *DeployFSMContext) generateRuntimeFileToken() error {
 			Metadata: map[string]string{
 				httputil.InternalHeader: "orchestrator",
 				"RuntimeID":             strconv.FormatUint(fsm.Runtime.ID, 10),
+				"FileIDs":               strings.Join(fileIDs, ","),
 			},
 		}}); err != nil {
 		return err
@@ -1830,29 +1831,8 @@ func (fsm *DeployFSMContext) convertJob(jobName string, job *diceyml.Job,
 	job.Envs = replaced_envs
 
 	if len(groupFileconfigs) > 0 {
-		if fsm.Runtime.FileToken == "" {
-			if tokeninfo, err := fsm.bdl.GetOAuth2Token(apistructs.OAuth2TokenGetRequest{
-				ClientID:     conf.TokenClientID(),
-				ClientSecret: conf.TokenClientSecret(),
-				Payload: apistructs.OAuth2TokenPayload{
-					AccessTokenExpiredIn: "0",
-					AccessibleAPIs: []apistructs.AccessibleAPI{{
-						Path:   "/api/files",
-						Method: http.MethodGet,
-						Schema: "http",
-					}},
-					Metadata: map[string]string{
-						httputil.InternalHeader: "orchestrator",
-						"RuntimeID":             strconv.FormatUint(fsm.Runtime.ID, 10),
-					},
-				}}); err != nil {
-				return nil, nil, err
-			} else {
-				fsm.Runtime.FileToken = tokeninfo.AccessToken
-			}
-			if err := fsm.db.UpdateRuntime(fsm.Runtime); err != nil {
-				return nil, nil, err
-			}
+		if err := fsm.generateRuntimeFileToken(fileIDsOf(groupFileconfigs)); err != nil {
+			return nil, nil, err
 		}
 		// TODO: diceyml add dependon: openapi
 		if job.Init == nil {
@@ -1874,6 +1854,23 @@ func buildCurlDownloadFileCmd(files map[string]string, openapiAddr string, token
 			openapiAddr, v, token, filepath.Join(dstdir, filename)))
 	}
 	return strutil.Join(cmds, "&&")
+}
+
+func fileIDsOf(files map[string]string) []string {
+	seen := make(map[string]struct{}, len(files))
+	ids := make([]string, 0, len(files))
+	for _, id := range files {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	return ids
 }
 
 func (fsm *DeployFSMContext) doCancelDeploy(operator string, force bool) error {

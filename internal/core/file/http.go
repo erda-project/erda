@@ -21,6 +21,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/pkg/errors"
@@ -34,6 +35,7 @@ import (
 	"github.com/erda-project/erda/internal/core/file/filetypes"
 	"github.com/erda-project/erda/internal/core/legacy/services/apierrors"
 	"github.com/erda-project/erda/internal/pkg/user"
+	"github.com/erda-project/erda/pkg/oauth2"
 	"github.com/erda-project/erda/pkg/http/httpserver"
 	"github.com/erda-project/erda/pkg/http/httpserver/errorresp"
 	"github.com/erda-project/erda/pkg/strutil"
@@ -183,12 +185,38 @@ func (p *provider) DownloadFile(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 校验用户登录
-	if !file.Extra.IsPublic && !p.Cfg.Security.DisableFileDownloadPermissionValidate {
-		_, err = user.GetIdentityInfo(r)
-		if err != nil {
-			err = apierrors.ErrDownloadFile.NotLogin()
-			return
+	// 校验访问权限：公开文件匿名可读；私有文件需要登录身份，或持有绑定该文件的
+	// orchestrator 运行时令牌（令牌的 FileIDs 必须包含该 uuid）。
+	if !file.Extra.IsPublic {
+		if authorization := strings.TrimSpace(r.Header.Get("Authorization")); authorization != "" {
+			token := authorization
+			if len(token) > 7 && strings.EqualFold(token[:7], "bearer ") {
+				token = strings.TrimSpace(token[7:])
+			}
+			claims, claimErr := oauth2.ParseJWTAccess(token)
+			if claimErr != nil {
+				statusCode = http.StatusUnauthorized
+				err = apierrors.ErrDownloadFile.NotLogin()
+				return
+			}
+			if isRuntimeFileToken(claims) {
+				if !runtimeFileAllowed(claims, uuid) {
+					statusCode = http.StatusForbidden
+					err = errors.Errorf("file is not accessible with this token")
+					return
+				}
+				if _, err = p.fileService.DownloadFile(rw, file); err != nil {
+					return
+				}
+				return
+			}
+		}
+		if !p.Cfg.Security.DisableFileDownloadPermissionValidate {
+			_, err = user.GetIdentityInfo(r)
+			if err != nil {
+				err = apierrors.ErrDownloadFile.NotLogin()
+				return
+			}
 		}
 	}
 
@@ -197,6 +225,41 @@ func (p *provider) DownloadFile(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	return
+}
+
+// isRuntimeFileToken reports whether the token was issued for a runtime file
+// download, i.e. it carries a runtime id and an explicit file whitelist.
+func isRuntimeFileToken(claims *oauth2.JWTAccessClaims) bool {
+	if claims == nil || claims.Audience != "orchestrator" {
+		return false
+	}
+	return lookupMetadata(claims.Payload.Metadata, "runtimeid") != "" &&
+		lookupMetadata(claims.Payload.Metadata, "fileids") != ""
+}
+
+func runtimeFileAllowed(claims *oauth2.JWTAccessClaims, uuid string) bool {
+	if claims == nil || claims.Audience != "orchestrator" {
+		return false
+	}
+	metadata := claims.Payload.Metadata
+	if lookupMetadata(metadata, "runtimeid") == "" {
+		return false
+	}
+	for _, id := range strings.Split(lookupMetadata(metadata, "fileids"), ",") {
+		if strings.TrimSpace(id) == uuid {
+			return true
+		}
+	}
+	return false
+}
+
+func lookupMetadata(metadata map[string]string, key string) string {
+	for k, v := range metadata {
+		if strings.EqualFold(k, key) {
+			return v
+		}
+	}
+	return ""
 }
 
 func (p *provider) HeadFile(rw http.ResponseWriter, r *http.Request) {

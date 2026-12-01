@@ -164,6 +164,7 @@ var oauth2MetadataAllowlist = map[string]map[string]struct{}{
 		"internal-client": {},
 		"org-id":          {},
 		"runtimeid":       {},
+		"fileids":         {},
 	},
 	"action-runner": {
 		"user-id": {},
