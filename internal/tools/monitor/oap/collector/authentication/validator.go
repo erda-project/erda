@@ -19,6 +19,8 @@ import (
 	"sync"
 
 	tokenpb "github.com/erda-project/erda-proto-go/core/token/pb"
+	"github.com/erda-project/erda/pkg/common/apis"
+	"github.com/erda-project/erda/pkg/discover"
 )
 
 type AccessItemCollection map[string]*tokenpb.Token
@@ -39,6 +41,9 @@ func (v *accessKeyValidator) syncFullAccessKeys(ctx context.Context) error {
 		pageNumber int64 = 1
 		pageSize   int64 = 100
 	)
+	// The token service only allows an unfiltered listing to the clients that
+	// rebuild an authentication cache; identify this call as the monitor service.
+	ctx = apis.WithInternalClientContext(ctx, discover.SvcMonitor)
 	results := make([]*tokenpb.Token, 0)
 	for {
 		resp, err := v.TokenService.QueryTokens(ctx, &tokenpb.QueryTokensRequest{

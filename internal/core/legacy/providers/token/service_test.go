@@ -20,6 +20,7 @@ import (
 
 	"github.com/erda-project/erda-proto-go/core/token/pb"
 	"github.com/erda-project/erda/pkg/common/apis"
+	"github.com/erda-project/erda/pkg/discover"
 	tokenstore "github.com/erda-project/erda/pkg/oauth2/tokenstore/mysqltokenstore"
 )
 
@@ -158,6 +159,26 @@ func TestQueryTokensRejectsUnboundedAndCrossUserQueries(t *testing.T) {
 	}
 	if _, err := service.QueryTokens(apis.WithUserIDContext(context.Background(), "user-a"), &pb.QueryTokensRequest{CreatorId: "user-b"}); err == nil {
 		t.Errorf("cross-user query should be rejected")
+	}
+}
+
+func TestQueryTokensAllowsMonitorFullSync(t *testing.T) {
+	item := tokenstore.TokenStoreItem{
+		ID:        "token-1",
+		AccessKey: "abcdefghijklmnopqrstuvwxyz123456",
+		SecretKey: "secret-value",
+		CreatorID: "user-a",
+	}
+	dao := &fakeTokenDao{items: []tokenstore.TokenStoreItem{item}}
+	service := &TokenService{dao: dao, sysAdminChecker: fakeSysAdminChecker{}}
+
+	monitorCtx := apis.WithInternalClientContext(context.Background(), discover.SvcMonitor)
+	resp, err := service.QueryTokens(monitorCtx, &pb.QueryTokensRequest{})
+	if err != nil {
+		t.Fatalf("monitor full sync should be allowed, got %v", err)
+	}
+	if len(resp.Data) != 1 || resp.Data[0].AccessKey != item.AccessKey {
+		t.Errorf("monitor full sync must return the real access key, got %+v", resp.Data)
 	}
 }
 

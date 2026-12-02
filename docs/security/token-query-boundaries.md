@@ -19,6 +19,8 @@ Token queries now require an explicit boundary:
 
 Internal callers that need the real access key must pass an explicit filter. Callers that previously relied on an unbounded token query must add `creatorId`, `access`, or `scope`/`scopeId`.
 
+The OAP collector is the only exception: it rebuilds its authentication cache from the complete token set, so it calls the query as the `monitor` internal client, which is the single client allowed to list without a filter.
+
 ## Rollback
 
 Revert commits `0f09a40e8` and `a9d858689`. No database schema changes are involved.

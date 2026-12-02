@@ -24,9 +24,16 @@ import (
 	"github.com/erda-project/erda/pkg/common/apis"
 	"github.com/erda-project/erda/pkg/common/errors"
 	"github.com/erda-project/erda/pkg/crypto/uuid"
+	"github.com/erda-project/erda/pkg/discover"
 	tokenstore "github.com/erda-project/erda/pkg/oauth2/tokenstore/mysqltokenstore"
 	"github.com/erda-project/erda/pkg/secret"
 )
+
+// fullSyncClients rebuild an authentication cache from the complete token set,
+// they are the only callers allowed to query tokens without a filter.
+var fullSyncClients = map[string]struct{}{
+	discover.SvcMonitor: {},
+}
 
 type TokenService struct {
 	logger logs.Logger
@@ -84,7 +91,9 @@ func (s *TokenService) prepareQuery(ctx context.Context, req *pb.QueryTokensRequ
 
 	if apis.IsInternalClient(ctx) {
 		if !hasFilter {
-			return false, errors.NewInvalidParameterError("filter", "at least one explicit filter is required")
+			if _, ok := fullSyncClients[apis.GetInternalClient(ctx)]; !ok {
+				return false, errors.NewInvalidParameterError("filter", "at least one explicit filter is required")
+			}
 		}
 		return true, nil
 	}

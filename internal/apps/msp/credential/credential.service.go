@@ -166,7 +166,9 @@ func (a *accessKeyService) DeleteAccessKey(ctx context.Context, request *pb.Dele
 	akRequest := &tokenpb.DeleteTokenRequest{
 		Id: request.Id,
 	}
-	_, err = a.p.TokenService.DeleteToken(ctx, akRequest)
+	// The project-level permission was checked above, delegate with the internal
+	// client identity the same way GetAccessKeyItem reads the token.
+	_, err = a.p.TokenService.DeleteToken(apis.WithInternalClientContext(ctx, discover.SvcMSP), akRequest)
 	if err != nil {
 		return nil, errors.NewInternalServerError(err)
 	}

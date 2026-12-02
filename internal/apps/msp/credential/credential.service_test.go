@@ -176,7 +176,13 @@ func Test_accessKeyService_DeleteAccessKey(t *testing.T) {
 			ProjectId: "98",
 		},
 	}, nil)
-	akService.EXPECT().DeleteToken(gomock.Any(), gomock.Any()).AnyTimes().Return(nil, nil)
+	akService.EXPECT().DeleteToken(gomock.Any(), gomock.Any()).AnyTimes().DoAndReturn(
+		func(ctx context.Context, _ *tokenpb.DeleteTokenRequest) (*tokenpb.DeleteTokenResponse, error) {
+			if !apis.IsInternalClient(ctx) {
+				return nil, fmt.Errorf("delete must be delegated with an internal client after the project check")
+			}
+			return &tokenpb.DeleteTokenResponse{}, nil
+		})
 	pro := &provider{
 		Cfg:                  &config{},
 		Register:             NewMockRegister(ctrl),
@@ -191,7 +197,7 @@ func Test_accessKeyService_DeleteAccessKey(t *testing.T) {
 		Id: "13eef468-1d0b-42ce-aa7b-b499545bf92d",
 	})
 	if err != nil {
-		fmt.Println("should not err")
+		t.Fatalf("DeleteAccessKey() error = %v", err)
 	}
 }
 
