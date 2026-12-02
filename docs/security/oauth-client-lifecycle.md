@@ -25,10 +25,17 @@ This keeps schema preparation and random secret generation out of the migration 
 Use the tools command:
 
 ```text
-admin rotate-oauth-clients --clients pipeline,orchestrator,action-runner
+admin rotate-oauth-clients --scope erda --grace 24h
 ```
 
-The command updates the database and the Dice CR environment values, then waits for installed components to roll out. Optional components that are not installed are skipped.
+`--scope` is `erda`, `fdp` or `all` and only touches the clients of that scope;
+`admin update` picks the same split automatically from the components it
+deploys, so a normal update needs no flag. The command updates the database and
+the Dice CR environment values, then waits for the components of that scope to
+roll out. Optional components that are not installed are skipped.
+
+The signing key of the tokens these clients receive is managed separately, see
+[jwt-signing-key-and-legacy-tokens.md](jwt-signing-key-and-legacy-tokens.md).
 
 ## Security rules
 
