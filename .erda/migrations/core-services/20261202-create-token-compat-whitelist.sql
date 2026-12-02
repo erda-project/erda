@@ -5,13 +5,12 @@
 -- the revoke paths (token invalidation, runtime delete, sourcecov addon delete)
 -- and nothing fills it again.
 --
--- The marker table makes the fill a single execution: the insert only runs while
--- the marker does not exist, so a repeated run (the migration runner records the
--- file, but a manual rerun is possible) inserts nothing at all. A revoked legacy
--- token therefore cannot be whitelisted again.
---
--- The insert only selects tokens without kid, the header of every token signed
--- before this release. Tokens issued afterwards always carry a kid.
+-- The migration runner records the file in schema_migration_history, so the
+-- fill runs once. A manual rerun is harmless as well: the insert only selects
+-- tokens without kid, the header of every token signed before this release, so
+-- a newly issued token can never be selected, INSERT IGNORE leaves existing
+-- rows untouched, and revoking a legacy token also deletes its erda_token row,
+-- leaving nothing for a rerun to whitelist again.
 
 CREATE TABLE IF NOT EXISTS `erda_token_compat` (
   `token_hash` char(64) NOT NULL COMMENT 'sha256 of the raw access token',
@@ -20,12 +19,6 @@ CREATE TABLE IF NOT EXISTS `erda_token_compat` (
   PRIMARY KEY (`token_hash`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='access tokens that predate the platform jwt signing key';
 
-CREATE TABLE IF NOT EXISTS `erda_token_compat_marker` (
-  `id` tinyint NOT NULL,
-  `executed_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='one-time marker of the token compatibility whitelist';
-
 INSERT IGNORE INTO `erda_token_compat` (`token_hash`, `client_id`)
 SELECT
   SHA2(`access_key`, 256),
@@ -33,7 +26,4 @@ SELECT
 FROM `erda_token`
 WHERE `type` = 'OAuth2'
   AND `access_key` <> ''
-  AND `access_key` LIKE 'eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9.%'
-  AND NOT EXISTS (SELECT 1 FROM `erda_token_compat_marker`);
-
-INSERT IGNORE INTO `erda_token_compat_marker` (`id`) VALUES (1);
+  AND `access_key` LIKE 'eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9.%';

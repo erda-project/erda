@@ -245,6 +245,9 @@ func (a *Addon) AddonDelete(req apistructs.AddonDirectDeleteRequest) error {
 	if addonIns.Category == apistructs.AddonCustomCategory {
 		return fmt.Errorf("not support remove custom addon yet")
 	}
+	if addonIns.AddonName == apistructs.AddonSourcecov {
+		a.revokeSourcecovToken(addonIns)
+	}
 	if addonIns.PlatformServiceType != apistructs.PlatformServiceTypeBasic {
 		addonProviderRequest := apistructs.AddonProviderRequest{
 			UUID:        addonIns.ID,

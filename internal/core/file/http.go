@@ -228,6 +228,7 @@ func (p *provider) DownloadFile(rw http.ResponseWriter, r *http.Request) {
 		if !p.Cfg.Security.DisableFileDownloadPermissionValidate {
 			_, err = user.GetIdentityInfo(r)
 			if err != nil {
+				statusCode = http.StatusUnauthorized
 				err = apierrors.ErrDownloadFile.NotLogin()
 				return
 			}

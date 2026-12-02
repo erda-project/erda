@@ -30,10 +30,14 @@ func (db *DBClient) GetRuntimeFileToken(id uint64) (string, error) {
 // DeleteTokenCompat removes a legacy access token from the compatibility
 // whitelist. Tokens issued before the platform signing key existed are accepted
 // without signature verification, so deleting their whitelist entry is what
-// revokes them.
+// revokes them. The token row is removed together with the entry so a later
+// run of the whitelist migration has nothing to insert again.
 func (db *DBClient) DeleteTokenCompat(accessToken string) error {
 	if accessToken == "" {
 		return nil
 	}
-	return db.Exec("DELETE FROM `erda_token_compat` WHERE `token_hash` = SHA2(?, 256)", accessToken).Error
+	if err := db.Exec("DELETE FROM `erda_token_compat` WHERE `token_hash` = SHA2(?, 256)", accessToken).Error; err != nil {
+		return err
+	}
+	return db.Exec("DELETE FROM `erda_token` WHERE `type` = 'OAuth2' AND `access_key` = ?", accessToken).Error
 }

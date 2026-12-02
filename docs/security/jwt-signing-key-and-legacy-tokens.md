@@ -40,15 +40,14 @@ long lived by design, so they stay usable until they are explicitly revoked.
 The table is filled exactly once, by
 `.erda/migrations/openapi/20261202-create-token-compat-whitelist.sql` during
 `admin update`, before the components restart. The migration runner records the
-file, and the file itself also writes an `erda_token_compat_marker` row: the
-fill only runs while that marker is missing, so running the file twice inserts
-nothing and a revoked legacy token can never be whitelisted again. No component
-fills the table at runtime.
+file in `schema_migration_history`, so the fill runs once and no component fills
+the table at runtime.
 
 Only tokens without a `kid` are selected. That header only exists on tokens
 signed before the platform key was introduced, so running the statement again
 can never whitelist a newly issued token, and `INSERT IGNORE` leaves existing
-rows untouched.
+rows untouched. Revoking a legacy token also deletes its `erda_token` row, so a
+manual rerun has nothing to whitelist again either.
 
 Tokens issued while the release is rolling out (after the migration, before the
 old `erda-server` is replaced) are not whitelisted. A runtime picks a fresh token
@@ -82,6 +81,20 @@ revocable.
 
 Key rotation never depended on the switch. Rotation works through the current and
 previous keys, so removing it does not change rotation behaviour.
+
+## sourcecov addon token
+
+The sourcecov addon receives an `orchestrator` token in its pod environment
+(`CENTER_TOKEN`). It never expires, because the addon runs for months, and it is
+bound to the organization through the `Org-ID` claim: the code-coverage
+callbacks and the status query reject records that belong to another
+organization.
+
+The token is replaced on every addon deployment, so it is revoked right before
+the new one is issued, and also when the addon is deleted through any of the
+delete paths (routing delete, direct delete, failed deploy cleanup). Revoking
+means invalidating it in the token store, which deletes the `erda_token` row the
+gateway checks, and dropping its compatibility whitelist entry.
 
 ## Rollback
 

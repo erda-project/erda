@@ -55,6 +55,7 @@ func TestRevokeSourcecovTokenInvalidatesEveryAddonToken(t *testing.T) {
 	}
 	defer sqlDB.Close()
 	mock.ExpectExec("DELETE FROM `erda_token_compat`").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec("DELETE FROM `erda_token`").WillReturnResult(sqlmock.NewResult(0, 0))
 	gormDB, err := gorm.Open("mysql", sqlDB)
 	if err != nil {
 		t.Fatalf("open gorm on sql mock: %v", err)

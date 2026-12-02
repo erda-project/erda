@@ -171,7 +171,8 @@ func (a *Addon) revokeSourcecovToken(addonInstance *dbclient.AddonInstance) {
 	ctx := transport.WithHeader(context.Background(), metadata.New(map[string]string{httputil.InternalHeader: "cmp"}))
 	sg, err := a.serviceGroupImpl.Info(ctx, addonInstance.Namespace, addonInstance.ScheduleName)
 	if err != nil {
-		logrus.Warnf("skip revoking the sourcecov token of addon %s, failed to inspect its service group: %v", addonInstance.ID, err)
+		// Nothing is deployed yet (first create) or the instance is already gone.
+		logrus.Debugf("skip revoking the sourcecov token of addon %s, no service group to inspect: %v", addonInstance.ID, err)
 		return
 	}
 	for _, service := range sg.Services {

@@ -6,6 +6,9 @@
 -- Idempotency: the table is created with IF NOT EXISTS and the insert uses
 -- INSERT IGNORE with a (id, batch) primary key, so running this file twice
 -- only re-inserts the same rows as no-ops.
+--
+-- Runtime file tokens are issued for the orchestrator client, which is not in
+-- the client list below, so they are never archived.
 
 CREATE TABLE IF NOT EXISTS `erda_token_archive` (
   `id` varchar(36) NOT NULL,
@@ -38,11 +41,4 @@ FROM `erda_token`
 WHERE `type` = 'OAuth2'
   AND `expired_at` IS NULL
   AND `created_at` < DATE_SUB(NOW(), INTERVAL 180 DAY)
-  AND JSON_UNQUOTE(JSON_EXTRACT(`data`, '$.tokenInfo.ClientID')) IN ('pipeline', 'fdp', 'action-runner', 'elf')
-  AND (
-    `access_key` = ''
-    OR `access_key` NOT IN (
-      SELECT `file_token` FROM `ps_v2_project_runtimes`
-      WHERE `file_token` <> '' AND `file_token` IS NOT NULL
-    )
-  );
+  AND JSON_UNQUOTE(JSON_EXTRACT(`data`, '$.tokenInfo.ClientID')) IN ('pipeline', 'fdp', 'action-runner', 'elf');
