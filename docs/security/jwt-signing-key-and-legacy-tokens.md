@@ -37,15 +37,23 @@ erda_token_compat(token_hash, client_id, created_at)
 The whitelist has no expiry: runtime file tokens and sourcecov addon tokens are
 long lived by design, so they stay usable until they are explicitly revoked.
 
-The table is filled in two places, both idempotent:
+The table is filled exactly once, by
+`.erda/migrations/openapi/20261202-create-token-compat-whitelist.sql` during
+`admin update`, before the components restart. The migration runner records the
+file, and the file itself also writes an `erda_token_compat_marker` row: the
+fill only runs while that marker is missing, so running the file twice inserts
+nothing and a revoked legacy token can never be whitelisted again. No component
+fills the table at runtime.
 
-- `.erda/migrations/openapi/20261202-create-token-compat-whitelist.sql` during
-  `admin update`, before components restart;
-- `erda-server` on every start, which also covers tokens issued while the release
-  is rolling out.
+Only tokens without a `kid` are selected. That header only exists on tokens
+signed before the platform key was introduced, so running the statement again
+can never whitelist a newly issued token, and `INSERT IGNORE` leaves existing
+rows untouched.
 
-Only tokens without a `kid` are whitelisted. Tokens signed by the platform key
-are never added, so they still expire with the signing key.
+Tokens issued while the release is rolling out (after the migration, before the
+old `erda-server` is replaced) are not whitelisted. A runtime picks a fresh token
+on its next deployment, which is also when its file list is checked, so the
+impact is limited to a deployment that runs inside that window.
 
 ## Revocation
 

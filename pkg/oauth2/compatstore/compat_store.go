@@ -31,11 +31,6 @@ import (
 	"github.com/erda-project/erda/pkg/database/dbengine"
 )
 
-// legacyTokenPattern matches the JWT header of tokens signed before the kid was
-// introduced: {"alg":"HS512","typ":"JWT"}. Tokens signed by the platform key
-// always carry a kid, so this pattern only selects legacy tokens.
-const legacyTokenPattern = "eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9.%"
-
 // Token is a whitelisted legacy access token.
 type Token struct {
 	TokenHash string    `gorm:"column:token_hash;primary_key;type:char(64)"`
@@ -100,18 +95,4 @@ func (s *Store) Delete(accessToken string) error {
 		return nil
 	}
 	return s.db.Where("token_hash = ?", Hash(accessToken)).Delete(&Token{}).Error
-}
-
-// Backfill whitelists every legacy token that is still stored in erda_token.
-// It is idempotent and safe to run on every start: tokens that were already
-// revoked are gone from erda_token, so they are not whitelisted again.
-func (s *Store) Backfill() (int64, error) {
-	if s == nil {
-		return 0, nil
-	}
-	result := s.db.Exec("INSERT IGNORE INTO `erda_token_compat` (`token_hash`, `client_id`) "+
-		"SELECT SHA2(`access_key`, 256), IFNULL(JSON_UNQUOTE(JSON_EXTRACT(`data`, '$.tokenInfo.ClientID')), '') "+
-		"FROM `erda_token` WHERE `type` = ? AND `access_key` <> '' AND `access_key` LIKE ?",
-		"OAuth2", legacyTokenPattern)
-	return result.RowsAffected, result.Error
 }
