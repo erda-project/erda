@@ -1,4 +1,7 @@
-# JWT Signing Key and Legacy Access Tokens
+# JWT Access Token Lifecycle
+
+How `erda-server` signs OAuth2 access tokens, how tokens issued before the
+platform signing key keep working, and what revokes them.
 
 ## Signing key
 

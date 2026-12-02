@@ -35,7 +35,7 @@ the Dice CR environment values, then waits for the components of that scope to
 roll out. Optional components that are not installed are skipped.
 
 The signing key of the tokens these clients receive is managed separately, see
-[jwt-signing-key-and-legacy-tokens.md](jwt-signing-key-and-legacy-tokens.md).
+[jwt-token-lifecycle.md](jwt-token-lifecycle.md).
 
 ## Security rules
 
