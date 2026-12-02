@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	stdErrors "errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -74,6 +75,10 @@ func NewOAuth2Server() *OAuth2Server {
 
 	// logger
 	srv.SetInternalErrorHandler(func(err error) (re *errors.Response) {
+		if stdErrors.Is(err, ErrTokenPayloadRejected) {
+			// A rejected payload is a client mistake, not a server failure.
+			return &errors.Response{Error: err, StatusCode: http.StatusBadRequest}
+		}
 		logrus.Errorf("oauth2 server internal err: %v", err)
 		re = &errors.Response{Error: err}
 		return
@@ -90,11 +95,46 @@ func NewOAuth2Server() *OAuth2Server {
 
 // {{openapi}}/oauth2/token?grant_type=client_credentials&client_id=<client-id>&client_secret=<client-secret>&scope=read
 func (o *OAuth2Server) Token(w http.ResponseWriter, r *http.Request) {
+	if r.ContentLength > maxClientCredentialBodyBytes {
+		http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+		return
+	}
 	o.rewriteExpiredPreviousSecret(r)
 	err := o.srv.HandleTokenRequest(w, r)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	}
+}
+
+// maxClientCredentialBodyBytes bounds the form body that is parsed for client
+// credentials. The token endpoint only accepts small form bodies; a larger one
+// is dropped before it is buffered so a client cannot make core-services
+// allocate attacker-sized buffers.
+const maxClientCredentialBodyBytes = 1 << 20
+
+// readClientCredentialBody reads and restores a form body within the limit. It
+// reports false when the body is larger, in which case the body is replaced by
+// an empty one so the oauth2 library rejects the request instead of parsing a
+// truncated form.
+func readClientCredentialBody(r *http.Request) ([]byte, bool) {
+	if r.Body == nil {
+		return nil, false
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxClientCredentialBodyBytes+1))
+	if err != nil {
+		return nil, false
+	}
+	if len(body) > maxClientCredentialBodyBytes {
+		r.Body = http.NoBody
+		r.ContentLength = 0
+		return nil, false
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	r.ContentLength = int64(len(body))
+	r.GetBody = func() (io.ReadCloser, error) {
+		return io.NopCloser(bytes.NewReader(body)), nil
+	}
+	return body, true
 }
 
 // rewriteExpiredPreviousSecret keeps the old client secret valid during a rotation window.
@@ -126,8 +166,8 @@ func (o *OAuth2Server) rewriteExpiredPreviousSecret(r *http.Request) {
 		values.Set("client_secret", stored.Secret)
 		r.URL.RawQuery = values.Encode()
 	case "form":
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
+		body, ok := readClientCredentialBody(r)
+		if !ok {
 			return
 		}
 		values, err := url.ParseQuery(string(body))
@@ -152,12 +192,10 @@ func extractClientCredentials(r *http.Request) (clientID, clientSecret, source s
 		return id, r.URL.Query().Get("client_secret"), "query"
 	}
 	if strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "application/x-www-form-urlencoded") && r.Body != nil {
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
+		body, ok := readClientCredentialBody(r)
+		if !ok {
 			return "", "", ""
 		}
-		r.Body = io.NopCloser(bytes.NewReader(body))
-		r.ContentLength = int64(len(body))
 		values, err := url.ParseQuery(string(body))
 		if err != nil {
 			return "", "", ""

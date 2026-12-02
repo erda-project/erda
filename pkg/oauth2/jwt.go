@@ -33,6 +33,10 @@ import (
 	"github.com/erda-project/erda/pkg/oauth2/compatstore"
 )
 
+// ErrTokenPayloadRejected marks a token request whose payload violates the
+// per-client policy. It is a client error, not a server failure.
+var ErrTokenPayloadRejected = errs.New("token payload rejected")
+
 // JWTAccessClaims jwt claims
 type JWTAccessClaims struct {
 	jwt.StandardClaims
@@ -184,18 +188,21 @@ func validateOAuth2TokenPayload(clientID string, payload *apistructs.OAuth2Token
 		return nil
 	}
 	if payload.AllowAccessAllAPIs && clientID != "openapi" {
-		return fmt.Errorf("allowAccessAllApIs is not permitted for client %q", clientID)
+		return fmt.Errorf("%w: allowAccessAllApIs is not permitted for client %q", ErrTokenPayloadRejected, clientID)
 	}
-	allowed, ok := oauth2MetadataAllowlist[clientID]
-	if !ok {
-		allowed = map[string]struct{}{
-			"user-id": {},
-			"org-id":  {},
+	allowed, known := oauth2MetadataAllowlist[clientID]
+	if !known {
+		// The gateway copies user-id and org-id from the token metadata into the
+		// request identity headers, so a client that is not listed here must not
+		// be able to set any metadata at all.
+		if len(payload.Metadata) == 0 {
+			return nil
 		}
+		return fmt.Errorf("%w: client %q is not allowed to request token metadata", ErrTokenPayloadRejected, clientID)
 	}
 	for key := range payload.Metadata {
 		if _, ok := allowed[strings.ToLower(key)]; !ok {
-			return fmt.Errorf("metadata key %q is not permitted for client %q", key, clientID)
+			return fmt.Errorf("%w: metadata key %q is not permitted for client %q", ErrTokenPayloadRejected, key, clientID)
 		}
 	}
 	return nil

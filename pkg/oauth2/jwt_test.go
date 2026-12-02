@@ -1,6 +1,7 @@
 package oauth2
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/erda-project/erda/apistructs"
@@ -62,15 +63,25 @@ func TestValidateOAuth2TokenPayload(t *testing.T) {
 			wantErr:  true,
 		},
 		{
-			name:     "unknown client common metadata",
+			name:     "unknown client common metadata rejected",
 			clientID: "custom",
 			payload:  &apistructs.OAuth2TokenPayload{Metadata: map[string]string{"User-ID": "1", "Org-ID": "2"}},
+			wantErr:  true,
+		},
+		{
+			name:     "unknown client without metadata",
+			clientID: "custom",
+			payload:  &apistructs.OAuth2TokenPayload{},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if err := validateOAuth2TokenPayload(tt.clientID, tt.payload); (err != nil) != tt.wantErr {
+			err := validateOAuth2TokenPayload(tt.clientID, tt.payload)
+			if (err != nil) != tt.wantErr {
 				t.Errorf("validateOAuth2TokenPayload() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if err != nil && !errors.Is(err, ErrTokenPayloadRejected) {
+				t.Errorf("rejection must wrap ErrTokenPayloadRejected, got %v", err)
 			}
 		})
 	}
