@@ -76,7 +76,7 @@ func TestEndpoints_GetCodeCoverageRecordStatus(t *testing.T) {
 			e := &Endpoints{}
 
 			var codeCoverageSvc = &code_coverage.CodeCoverage{}
-			patch := monkey.PatchInstanceMethod(reflect.TypeOf(codeCoverageSvc), "GetCodeCoverageRecordStatus", func(code *code_coverage.CodeCoverage, projectID uint64, workspace string) (*apistructs.CodeCoverageExecRecordDetail, error) {
+			patch := monkey.PatchInstanceMethod(reflect.TypeOf(codeCoverageSvc), "GetCodeCoverageRecordStatus", func(code *code_coverage.CodeCoverage, projectID uint64, workspace, orgID string) (*apistructs.CodeCoverageExecRecordDetail, error) {
 				if tt.args.GetCodeCoverageRecordStatusError {
 					return nil, fmt.Errorf("error")
 				}

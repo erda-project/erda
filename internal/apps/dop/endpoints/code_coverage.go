@@ -26,8 +26,8 @@ import (
 	"github.com/erda-project/erda/internal/apps/dop/services/apierrors"
 	codecoverage "github.com/erda-project/erda/internal/apps/dop/services/code_coverage"
 	"github.com/erda-project/erda/internal/pkg/user"
-	"github.com/erda-project/erda/pkg/http/httputil"
 	"github.com/erda-project/erda/pkg/http/httpserver"
+	"github.com/erda-project/erda/pkg/http/httputil"
 )
 
 // StartCodeCoverage start code coverage
