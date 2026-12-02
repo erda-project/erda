@@ -13,14 +13,21 @@
 -- leaving nothing for a rerun to whitelist again.
 
 CREATE TABLE IF NOT EXISTS `erda_token_compat` (
+  `id` varchar(36) NOT NULL COMMENT 'primary key',
+  `org_id` bigint(20) NOT NULL DEFAULT 0 COMMENT 'org id',
+  `org_name` varchar(50) NOT NULL DEFAULT '' COMMENT 'org name',
   `token_hash` char(64) NOT NULL COMMENT 'sha256 of the raw access token',
   `client_id` varchar(64) NOT NULL DEFAULT '' COMMENT 'client the token was issued for',
-  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (`token_hash`)
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'created time',
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT 'updated time',
+  `soft_deleted_at` bigint(20) NOT NULL DEFAULT 0 COMMENT 'soft deleted time',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_token_hash` (`token_hash`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='access tokens that predate the platform jwt signing key';
 
-INSERT IGNORE INTO `erda_token_compat` (`token_hash`, `client_id`)
+INSERT IGNORE INTO `erda_token_compat` (`id`, `token_hash`, `client_id`)
 SELECT
+  UUID(),
   SHA2(`access_key`, 256),
   IFNULL(JSON_UNQUOTE(JSON_EXTRACT(`data`, '$.tokenInfo.ClientID')), '')
 FROM `erda_token`

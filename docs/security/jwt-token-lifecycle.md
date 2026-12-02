@@ -34,8 +34,11 @@ platform holds. They are accepted only while their sha256 is present in the
 compatibility whitelist:
 
 ```text
-erda_token_compat(token_hash, client_id, created_at)
+erda_token_compat(id, token_hash, client_id, created_at)
 ```
+
+`token_hash` is unique, that is the column every lookup uses; `id` follows the
+platform table convention.
 
 The whitelist has no expiry: runtime file tokens and sourcecov addon tokens are
 long lived by design, so they stay usable until they are explicitly revoked.
