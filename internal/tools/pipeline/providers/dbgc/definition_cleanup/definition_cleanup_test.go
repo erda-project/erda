@@ -847,7 +847,7 @@ func TestMergeCronByDefinitionIds(t *testing.T) {
 
 		cronStopIdList := []uint64{}
 		// mock cronStop
-		monkey.PatchInstanceMethod(reflect.TypeOf(p.CronService), "CronStop", func(_ *MockCronService, ctx context.Context, cron *cronpb.CronStopRequest) (*cronpb.CronStopResponse, error) {
+		guard := monkey.PatchInstanceMethod(reflect.TypeOf(p.CronService), "CronStop", func(_ *MockCronService, ctx context.Context, cron *cronpb.CronStopRequest) (*cronpb.CronStopResponse, error) {
 			// get cron
 			cronInfo, _, err := p.cronDbClient.GetPipelineCron(cron.CronID)
 			if err != nil {
@@ -869,13 +869,10 @@ func TestMergeCronByDefinitionIds(t *testing.T) {
 
 		// check if the cron deleted
 		_, latestExecCron, err := p.MergeCronByDefinitionIds(context.Background(), test.definitionIds, test.latestExecDefinition)
+		guard.Unpatch()
 		if err != nil {
 			t.Fatalf("merge cron by definition error")
 		}
-
-		go func() {
-			monkey.UnpatchAll()
-		}()
 
 		if test.want.latestExecDefinitionCron != nil {
 			assert.Equal(t, test.want.latestExecDefinitionCron.ID, latestExecCron.ID)
