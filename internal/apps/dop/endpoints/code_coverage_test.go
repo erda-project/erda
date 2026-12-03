@@ -28,6 +28,7 @@ import (
 	"github.com/erda-project/erda/internal/apps/dop/services/apierrors"
 	"github.com/erda-project/erda/internal/apps/dop/services/code_coverage"
 	"github.com/erda-project/erda/pkg/http/httpserver"
+	"github.com/erda-project/erda/pkg/http/httputil"
 )
 
 func TestEndpoints_GetCodeCoverageRecordStatus(t *testing.T) {
@@ -47,6 +48,7 @@ func TestEndpoints_GetCodeCoverageRecordStatus(t *testing.T) {
 			args: args{
 				ctx: context.Background(),
 				r: &http.Request{
+					Header: http.Header{httputil.InternalHeader: {"erda-server"}},
 					URL: &url.URL{
 						RawQuery: "",
 					},
@@ -61,6 +63,7 @@ func TestEndpoints_GetCodeCoverageRecordStatus(t *testing.T) {
 			args: args{
 				ctx: context.Background(),
 				r: &http.Request{
+					Header: http.Header{httputil.InternalHeader: {"erda-server"}},
 					URL: &url.URL{
 						RawQuery: "projectID=1",
 					},
@@ -76,7 +79,7 @@ func TestEndpoints_GetCodeCoverageRecordStatus(t *testing.T) {
 			e := &Endpoints{}
 
 			var codeCoverageSvc = &code_coverage.CodeCoverage{}
-			patch := monkey.PatchInstanceMethod(reflect.TypeOf(codeCoverageSvc), "GetCodeCoverageRecordStatus", func(code *code_coverage.CodeCoverage, projectID uint64, workspace string) (*apistructs.CodeCoverageExecRecordDetail, error) {
+			patch := monkey.PatchInstanceMethod(reflect.TypeOf(codeCoverageSvc), "GetCodeCoverageRecordStatus", func(code *code_coverage.CodeCoverage, projectID uint64, workspace, orgID string) (*apistructs.CodeCoverageExecRecordDetail, error) {
 				if tt.args.GetCodeCoverageRecordStatusError {
 					return nil, fmt.Errorf("error")
 				}

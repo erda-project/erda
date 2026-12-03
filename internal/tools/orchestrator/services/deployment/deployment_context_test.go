@@ -15,6 +15,7 @@
 package deployment
 
 import (
+	"fmt"
 	"net/http"
 	"os"
 	"reflect"
@@ -450,11 +451,17 @@ func Test_genProjectNamespace(t *testing.T) {
 }
 
 func Test_convertJob(t *testing.T) {
+	// a scoped token that already covers the file list is reused as is
+	fileToken := signedFileToken(t, map[string]string{
+		"internal-client": "orchestrator",
+		"RuntimeID":       "0",
+		"FileIDs":         "bbb",
+	})
 	fsm := DeployFSMContext{
 		App:        &apistructs.ApplicationDTO{},
 		Deployment: &dbclient.Deployment{},
 		Runtime: &dbclient.Runtime{
-			FileToken: "token",
+			FileToken: fileToken,
 		},
 		Spec: &diceyml.Object{AddOns: map[string]*diceyml.AddOn{"empty-addon": nil}},
 	}
@@ -466,5 +473,5 @@ func Test_convertJob(t *testing.T) {
 	},
 		&dbclient.Runtime{}, []dbclient.AddonInstanceRouting{}, []dbclient.AddonInstanceTenant{}, false)
 	assert.NoError(t, err)
-	assert.Equal(t, "curl -L 'https://erda.cloud/api/files?file=bbb' -H 'Authorization: Bearer token' > /data/aaa", job.Init["internal-init-data"].Cmd)
+	assert.Equal(t, fmt.Sprintf("curl -L 'https://erda.cloud/api/files?file=bbb' -H 'Authorization: Bearer %s' > /data/aaa", fileToken), job.Init["internal-init-data"].Cmd)
 }

@@ -20,7 +20,10 @@ import (
 	"strconv"
 
 	"github.com/pkg/errors"
+	"github.com/sirupsen/logrus"
+	"google.golang.org/grpc/metadata"
 
+	"github.com/erda-project/erda-infra/pkg/transport"
 	orgpb "github.com/erda-project/erda-proto-go/core/org/pb"
 	"github.com/erda-project/erda/apistructs"
 	"github.com/erda-project/erda/internal/core/org"
@@ -154,6 +157,36 @@ func (sam *SourcecovAddonManagement) getSourcecovToken(orgID string) (token stri
 	}
 
 	return resp.AccessToken, nil
+}
+
+// revokeSourcecovToken revokes the access token held by a deployed sourcecov
+// addon. The token is only stored in the addon environment, so it is read back
+// from the service group before the addon is removed. Tokens issued by the
+// current signing key are not affected, only the compatibility whitelist entry
+// of legacy tokens is dropped.
+func (a *Addon) revokeSourcecovToken(addonInstance *dbclient.AddonInstance) {
+	if addonInstance.Namespace == "" || addonInstance.ScheduleName == "" {
+		return
+	}
+	ctx := transport.WithHeader(context.Background(), metadata.New(map[string]string{httputil.InternalHeader: "cmp"}))
+	sg, err := a.serviceGroupImpl.Info(ctx, addonInstance.Namespace, addonInstance.ScheduleName)
+	if err != nil {
+		// Nothing is deployed yet (first create) or the instance is already gone.
+		logrus.Debugf("skip revoking the sourcecov token of addon %s, no service group to inspect: %v", addonInstance.ID, err)
+		return
+	}
+	for _, service := range sg.Services {
+		token := service.Env["CENTER_TOKEN"]
+		if token == "" {
+			continue
+		}
+		if _, err := a.bdl.InvalidateOAuth2Token(apistructs.OAuth2TokenInvalidateRequest{AccessToken: token}); err != nil {
+			logrus.Errorf("failed to revoke the sourcecov token of addon %s: %v", addonInstance.ID, err)
+		}
+		if err := a.db.DeleteTokenCompat(token); err != nil {
+			logrus.Errorf("failed to remove the legacy sourcecov token of addon %s from the whitelist: %v", addonInstance.ID, err)
+		}
+	}
 }
 
 func (sam *SourcecovAddonManagement) DeployStatus(ins *dbclient.AddonInstance, group *apistructs.ServiceGroup) (map[string]string, error) {

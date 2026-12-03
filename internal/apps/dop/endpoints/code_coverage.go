@@ -20,10 +20,14 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/pkg/errors"
+
 	"github.com/erda-project/erda/apistructs"
 	"github.com/erda-project/erda/internal/apps/dop/services/apierrors"
+	codecoverage "github.com/erda-project/erda/internal/apps/dop/services/code_coverage"
 	"github.com/erda-project/erda/internal/pkg/user"
 	"github.com/erda-project/erda/pkg/http/httpserver"
+	"github.com/erda-project/erda/pkg/http/httputil"
 )
 
 // StartCodeCoverage start code coverage
@@ -113,8 +117,12 @@ func (e *Endpoints) ReadyCallBack(ctx context.Context, r *http.Request, vars map
 	}
 
 	req.IdentityInfo = identityInfo
+	req.OrgID = r.Header.Get(httputil.OrgHeader)
 
 	if err = e.codeCoverageSvc.ReadyCallBack(req); err != nil {
+		if errors.Is(err, codecoverage.ErrOrgMismatch) {
+			return apierrors.ErrUpdateCodeCoverageExecRecord.AccessDenied(err).ToResp(), nil
+		}
 		return apierrors.ErrUpdateCodeCoverageExecRecord.InternalError(err).ToResp(), nil
 	}
 
@@ -133,11 +141,15 @@ func (e *Endpoints) EndCallBack(ctx context.Context, r *http.Request, vars map[s
 		return apierrors.ErrUpdateCodeCoverageExecRecord.InvalidParameter(err).ToResp(), nil
 	}
 	req.IdentityInfo = identityInfo
+	req.OrgID = r.Header.Get(httputil.OrgHeader)
 	if err = req.Validate(); err != nil {
 		return apierrors.ErrUpdateCodeCoverageExecRecord.InvalidParameter(err).ToResp(), nil
 	}
 
 	if err = e.codeCoverageSvc.EndCallBack(req); err != nil {
+		if errors.Is(err, codecoverage.ErrOrgMismatch) {
+			return apierrors.ErrUpdateCodeCoverageExecRecord.AccessDenied(err).ToResp(), nil
+		}
 		return apierrors.ErrUpdateCodeCoverageExecRecord.InternalError(err).ToResp(), nil
 	}
 	return httpserver.OkResp("success")
@@ -155,11 +167,15 @@ func (e *Endpoints) ReportCallBack(ctx context.Context, r *http.Request, vars ma
 		return apierrors.ErrUpdateCodeCoverageExecRecord.InvalidParameter(err).ToResp(), nil
 	}
 	req.IdentityInfo = identityInfo
+	req.OrgID = r.Header.Get(httputil.OrgHeader)
 	if err = req.Validate(); err != nil {
 		return apierrors.ErrUpdateCodeCoverageExecRecord.InvalidParameter(err).ToResp(), nil
 	}
 
 	if err = e.codeCoverageSvc.ReportCallBack(req); err != nil {
+		if errors.Is(err, codecoverage.ErrOrgMismatch) {
+			return apierrors.ErrUpdateCodeCoverageExecRecord.AccessDenied(err).ToResp(), nil
+		}
 		return apierrors.ErrUpdateCodeCoverageExecRecord.InternalError(err).ToResp(), nil
 	}
 	return httpserver.OkResp("success")
@@ -218,8 +234,15 @@ func (e *Endpoints) GetCodeCoverageRecordStatus(ctx context.Context, r *http.Req
 
 	workspace := r.URL.Query().Get("workspace")
 
-	dto, err := e.codeCoverageSvc.GetCodeCoverageRecordStatus(projectID, workspace)
+	_, err = user.GetIdentityInfo(r)
 	if err != nil {
+		return apierrors.ErrGetCodeCoverageExecRecord.NotLogin().ToResp(), nil
+	}
+	dto, err := e.codeCoverageSvc.GetCodeCoverageRecordStatus(projectID, workspace, r.Header.Get(httputil.OrgHeader))
+	if err != nil {
+		if errors.Is(err, codecoverage.ErrOrgMismatch) {
+			return apierrors.ErrGetCodeCoverageExecRecord.AccessDenied(err).ToResp(), nil
+		}
 		return apierrors.ErrGetCodeCoverageExecRecord.InternalError(err).ToResp(), nil
 	}
 

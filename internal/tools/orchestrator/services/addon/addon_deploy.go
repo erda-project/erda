@@ -638,6 +638,9 @@ func (a *Addon) BuildAddonRequestGroup(params *apistructs.AddonHandlerCreateItem
 		if !capacity.SourcecovOperator {
 			return nil, errors.New("sourcecov operator not installed")
 		}
+		// The addon gets a fresh CENTER_TOKEN below; revoke the one held by the
+		// running instance first so a redeploy does not leave it valid.
+		a.revokeSourcecovToken(addonIns)
 		sam := &SourcecovAddonManagement{bdl: a.bdl, org: a.org}
 		buildErr = sam.BuildSourceCovServiceItem(params, addonIns, addonSpec, addonDice, &clusterInfo)
 	case apistructs.AddonInfluxDB:
@@ -748,6 +751,9 @@ func mysqlPreProcess(params *apistructs.AddonHandlerCreateItem, addonSpec *apist
 // FailAndDelete addon发布失败后，更新表状态
 func (a *Addon) FailAndDelete(addonIns *dbclient.AddonInstance) error {
 	// 如果失败了，及时删除addon信息
+	if addonIns.AddonName == apistructs.AddonSourcecov {
+		a.revokeSourcecovToken(addonIns)
+	}
 	if err := a.UpdateAddonStatus(addonIns, apistructs.AddonAttachFail); err != nil {
 		return err
 	}

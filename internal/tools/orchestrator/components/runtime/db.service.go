@@ -28,4 +28,5 @@ type DBService interface {
 	GetRuntimeVPARulesByRuntimeId(runtimeID uint64) ([]dbclient.RuntimeVPA, error)
 	GetRuntime(id uint64) (*dbclient.Runtime, error)
 	UpdateRuntime(runtime *dbclient.Runtime) error
+	DeleteTokenCompat(accessToken string) error
 }

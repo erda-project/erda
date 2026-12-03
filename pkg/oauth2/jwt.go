@@ -30,11 +30,12 @@ import (
 	"gopkg.in/oauth2.v3/utils/uuid"
 
 	"github.com/erda-project/erda/apistructs"
+	"github.com/erda-project/erda/pkg/oauth2/compatstore"
 )
 
-const (
-	JWTKey = "openapi_oauth2_token_secret"
-)
+// ErrTokenPayloadRejected marks a token request whose payload violates the
+// per-client policy. It is a client error, not a server failure.
+var ErrTokenPayloadRejected = errs.New("token payload rejected")
 
 // JWTAccessClaims jwt claims
 type JWTAccessClaims struct {
@@ -58,6 +59,7 @@ func NewJWTAccessGenerate(key []byte, method jwt.SigningMethod) *JWTAccessGenera
 	return &JWTAccessGenerate{
 		SignedKey:    key,
 		SignedMethod: method,
+		KeyID:        fingerprint(key),
 	}
 }
 
@@ -65,6 +67,7 @@ func NewJWTAccessGenerate(key []byte, method jwt.SigningMethod) *JWTAccessGenera
 type JWTAccessGenerate struct {
 	SignedKey    []byte
 	SignedMethod jwt.SigningMethod
+	KeyID        string
 }
 
 // Token based on the UUID generated token
@@ -73,6 +76,13 @@ func (a *JWTAccessGenerate) Token(data *oauth2.GenerateBasic, isGenRefresh bool)
 	var payload apistructs.OAuth2TokenPayload
 	if err := json.NewDecoder(data.Request.Body).Decode(&payload); err != nil && err != io.EOF {
 		return "", "", fmt.Errorf("failed to json decode payload from request body, err: %v", err)
+	}
+	clientID := ""
+	if data.Client != nil {
+		clientID = data.Client.GetID()
+	}
+	if err := validateOAuth2TokenPayload(clientID, &payload); err != nil {
+		return "", "", err
 	}
 
 	// expire_in
@@ -103,6 +113,9 @@ func (a *JWTAccessGenerate) Token(data *oauth2.GenerateBasic, isGenRefresh bool)
 	claims.Payload = payload
 
 	token := jwt.NewWithClaims(a.SignedMethod, claims)
+	if a.KeyID != "" {
+		token.Header["kid"] = a.KeyID
+	}
 	var key interface{}
 	if a.isEs() {
 		v, err := jwt.ParseECPrivateKeyFromPEM(a.SignedKey)
@@ -136,6 +149,65 @@ func (a *JWTAccessGenerate) Token(data *oauth2.GenerateBasic, isGenRefresh bool)
 	return access, refresh, nil
 }
 
+var oauth2MetadataAllowlist = map[string]map[string]struct{}{
+	"openapi": {
+		"user-id": {},
+	},
+	"pipeline": {
+		"user-id":                {},
+		"org-id":                 {},
+		"internal-client":        {},
+		"internal-action-client": {},
+		"pipelineid":             {},
+		"taskid":                 {},
+	},
+	"orchestrator": {
+		"internal-client": {},
+		"org-id":          {},
+		"runtimeid":       {},
+		"fileids":         {},
+	},
+	"action-runner": {
+		"user-id": {},
+	},
+	"fdp": {
+		"uuid":            {},
+		"user-id":         {},
+		"org-id":          {},
+		"internal-client": {},
+	},
+	"elf": {
+		"user-id":         {},
+		"org-id":          {},
+		"internal-client": {},
+	},
+}
+
+func validateOAuth2TokenPayload(clientID string, payload *apistructs.OAuth2TokenPayload) error {
+	if payload == nil {
+		return nil
+	}
+	if payload.AllowAccessAllAPIs && clientID != "openapi" {
+		return fmt.Errorf("%w: allowAccessAllApIs is not permitted for client %q", ErrTokenPayloadRejected, clientID)
+	}
+	allowed, known := oauth2MetadataAllowlist[clientID]
+	if !known {
+		// The gateway copies user-id and org-id from the token metadata into the
+		// request identity headers, so a client that is not listed here must not
+		// be able to set any metadata at all.
+		if len(payload.Metadata) == 0 {
+			return nil
+		}
+		return fmt.Errorf("%w: client %q is not allowed to request token metadata", ErrTokenPayloadRejected, clientID)
+	}
+	for key := range payload.Metadata {
+		if _, ok := allowed[strings.ToLower(key)]; !ok {
+			return fmt.Errorf("%w: metadata key %q is not permitted for client %q", ErrTokenPayloadRejected, key, clientID)
+		}
+	}
+	return nil
+}
+
 func (a *JWTAccessGenerate) isEs() bool {
 	return strings.HasPrefix(a.SignedMethod.Alg(), "ES")
 }
@@ -151,18 +223,64 @@ func (a *JWTAccessGenerate) isHs() bool {
 }
 
 func ParseJWTAccess(access string) (*JWTAccessClaims, error) {
-	var claims JWTAccessClaims
-	token, err := jwt.ParseWithClaims(access, &claims, func(t *jwt.Token) (key interface{}, err error) {
-		key = []byte(JWTKey)
-		return
-	})
+	ring, err := defaultRing()
 	if err != nil {
-		logrus.Errorf("failed to parse jwt access token, access: %s, err: %v", access, err)
+		logrus.Errorf("jwt key ring is not configured: %v", err)
 		return nil, fmt.Errorf("invalid access token")
 	}
-
-	if !token.Valid {
-		return nil, err
+	for _, candidate := range ring.VerifyCandidates() {
+		claims := &JWTAccessClaims{}
+		token, err := jwt.ParseWithClaims(access, claims, func(t *jwt.Token) (interface{}, error) {
+			if t.Method != jwt.SigningMethodHS512 {
+				return nil, fmt.Errorf("unexpected signing method %v", t.Header["alg"])
+			}
+			if kid, ok := t.Header["kid"].(string); ok && kid != "" && kid != candidate.ID {
+				return nil, fmt.Errorf("kid mismatch")
+			}
+			return candidate.Key, nil
+		})
+		if err == nil && token.Valid {
+			return claims, nil
+		}
 	}
-	return &claims, nil
+	if claims, ok := whitelistedClaims(access); ok {
+		return claims, nil
+	}
+	return nil, fmt.Errorf("invalid access token")
+}
+
+// IsWhitelisted reports whether the token is still accepted because it was
+// issued before the platform signing key existed. Such tokens can be revoked
+// by removing their whitelist row.
+func IsWhitelisted(access string) bool {
+	_, ok := whitelistedClaims(access)
+	return ok
+}
+
+// whitelistedClaims accepts a legacy token when its hash is whitelisted. The
+// signature cannot be checked, so the claims are parsed without verification
+// and the parts that still protect the token are enforced here: expiry and the
+// client the token was issued for.
+func whitelistedClaims(access string) (*JWTAccessClaims, bool) {
+	claims := &JWTAccessClaims{}
+	token, _, err := new(jwt.Parser).ParseUnverified(access, claims)
+	if err != nil {
+		return nil, false
+	}
+	// Tokens signed by the platform key carry a kid and must verify with it.
+	if _, hasKid := token.Header["kid"]; hasKid {
+		return nil, false
+	}
+	if err := claims.Valid(); err != nil {
+		return nil, false
+	}
+	clientID, whitelisted, err := compatstore.Open().ClientID(access)
+	if err != nil {
+		logrus.Errorf("failed to look up the token compatibility whitelist: %v", err)
+		return nil, false
+	}
+	if !whitelisted || claims.Audience != clientID {
+		return nil, false
+	}
+	return claims, true
 }

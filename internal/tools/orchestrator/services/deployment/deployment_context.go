@@ -27,6 +27,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/golang-jwt/jwt"
 	"github.com/pkg/errors"
 	"github.com/sirupsen/logrus"
 	"google.golang.org/grpc/metadata"
@@ -54,6 +55,7 @@ import (
 	"github.com/erda-project/erda/pkg/discover"
 	"github.com/erda-project/erda/pkg/http/httputil"
 	"github.com/erda-project/erda/pkg/loop"
+	"github.com/erda-project/erda/pkg/oauth2"
 	"github.com/erda-project/erda/pkg/parser/diceyml"
 	"github.com/erda-project/erda/pkg/sexp"
 	"github.com/erda-project/erda/pkg/strutil"
@@ -1715,7 +1717,7 @@ func (fsm *DeployFSMContext) convertService(serviceName string, service *diceyml
 		service.ImageUsername = nexususer.Name
 	}
 	if len(groupFileconfigs) > 0 {
-		if err := fsm.generateRuntimeFileToken(); err != nil {
+		if err := fsm.generateRuntimeFileToken(fileIDsOf(groupFileconfigs)); err != nil {
 			return nil, nil, err
 		}
 		// TODO: diceyml add dependon: openapi
@@ -1730,9 +1732,27 @@ func (fsm *DeployFSMContext) convertService(serviceName string, service *diceyml
 	}
 	return usedAddonInsMap, usedAddonTenantMap, nil
 }
-func (fsm *DeployFSMContext) generateRuntimeFileToken() error {
+func (fsm *DeployFSMContext) generateRuntimeFileToken(fileIDs []string) error {
 	if fsm.Runtime.FileToken != "" {
-		return nil
+		if runtimeFileTokenCovers(fsm.Runtime.FileToken, fsm.Runtime.ID, fileIDs) {
+			return nil
+		}
+		// The stored token predates the file whitelist or was issued for an
+		// older file list. Revoke it before issuing the new one, otherwise a
+		// token that is still readable from the running pods keeps working.
+		staleToken := fsm.Runtime.FileToken
+		if _, err := fsm.bdl.InvalidateOAuth2Token(apistructs.OAuth2TokenInvalidateRequest{
+			AccessToken: staleToken,
+		}); err != nil {
+			logrus.Errorf("failed to invalidate the stale file token of runtime %d: %v", fsm.Runtime.ID, err)
+		}
+		if err := fsm.db.DeleteTokenCompat(staleToken); err != nil {
+			logrus.Errorf("failed to revoke the stale file token of runtime %d: %v", fsm.Runtime.ID, err)
+		}
+		fsm.Runtime.FileToken = ""
+	}
+	if conf.TokenClientSecret() == "" {
+		return fmt.Errorf("missing TOKEN_CLIENT_SECRET for orchestrator client %q", conf.TokenClientID())
 	}
 	if tokeninfo, err := fsm.bdl.GetOAuth2Token(apistructs.OAuth2TokenGetRequest{
 		ClientID:     conf.TokenClientID(),
@@ -1747,6 +1767,7 @@ func (fsm *DeployFSMContext) generateRuntimeFileToken() error {
 			Metadata: map[string]string{
 				httputil.InternalHeader: "orchestrator",
 				"RuntimeID":             strconv.FormatUint(fsm.Runtime.ID, 10),
+				"FileIDs":               strings.Join(fileIDs, ","),
 			},
 		}}); err != nil {
 		return err
@@ -1757,6 +1778,43 @@ func (fsm *DeployFSMContext) generateRuntimeFileToken() error {
 		return err
 	}
 	return nil
+}
+
+// runtimeFileTokenCovers reports whether the token was issued for this runtime
+// and grants access to exactly the given file list.
+func runtimeFileTokenCovers(token string, runtimeID uint64, fileIDs []string) bool {
+	claims := &oauth2.JWTAccessClaims{}
+	if _, _, err := new(jwt.Parser).ParseUnverified(token, claims); err != nil {
+		return false
+	}
+	metadata := claims.Payload.Metadata
+	if tokenMetadata(metadata, "RuntimeID") != strconv.FormatUint(runtimeID, 10) {
+		return false
+	}
+	granted := make(map[string]struct{})
+	for _, id := range strings.Split(tokenMetadata(metadata, "FileIDs"), ",") {
+		if id = strings.TrimSpace(id); id != "" {
+			granted[id] = struct{}{}
+		}
+	}
+	if len(granted) != len(fileIDs) {
+		return false
+	}
+	for _, id := range fileIDs {
+		if _, ok := granted[id]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func tokenMetadata(metadata map[string]string, key string) string {
+	for k, v := range metadata {
+		if strings.EqualFold(k, key) {
+			return v
+		}
+	}
+	return ""
 }
 
 func (fsm *DeployFSMContext) convertJob(jobName string, job *diceyml.Job,
@@ -1827,29 +1885,8 @@ func (fsm *DeployFSMContext) convertJob(jobName string, job *diceyml.Job,
 	job.Envs = replaced_envs
 
 	if len(groupFileconfigs) > 0 {
-		if fsm.Runtime.FileToken == "" {
-			if tokeninfo, err := fsm.bdl.GetOAuth2Token(apistructs.OAuth2TokenGetRequest{
-				ClientID:     conf.TokenClientID(),
-				ClientSecret: conf.TokenClientSecret(),
-				Payload: apistructs.OAuth2TokenPayload{
-					AccessTokenExpiredIn: "0",
-					AccessibleAPIs: []apistructs.AccessibleAPI{{
-						Path:   "/api/files",
-						Method: http.MethodGet,
-						Schema: "http",
-					}},
-					Metadata: map[string]string{
-						httputil.InternalHeader: "orchestrator",
-						"RuntimeID":             strconv.FormatUint(fsm.Runtime.ID, 10),
-					},
-				}}); err != nil {
-				return nil, nil, err
-			} else {
-				fsm.Runtime.FileToken = tokeninfo.AccessToken
-			}
-			if err := fsm.db.UpdateRuntime(fsm.Runtime); err != nil {
-				return nil, nil, err
-			}
+		if err := fsm.generateRuntimeFileToken(fileIDsOf(groupFileconfigs)); err != nil {
+			return nil, nil, err
 		}
 		// TODO: diceyml add dependon: openapi
 		if job.Init == nil {
@@ -1871,6 +1908,23 @@ func buildCurlDownloadFileCmd(files map[string]string, openapiAddr string, token
 			openapiAddr, v, token, filepath.Join(dstdir, filename)))
 	}
 	return strutil.Join(cmds, "&&")
+}
+
+func fileIDsOf(files map[string]string) []string {
+	seen := make(map[string]struct{}, len(files))
+	ids := make([]string, 0, len(files))
+	for _, id := range files {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	return ids
 }
 
 func (fsm *DeployFSMContext) doCancelDeploy(operator string, force bool) error {

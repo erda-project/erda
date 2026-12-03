@@ -39,6 +39,10 @@ func (b *bundleServiceImpl) CheckPermission(req *apistructs.PermissionCheckReque
 	return b.bdl.CheckPermission(req)
 }
 
+func (b *bundleServiceImpl) InvalidateOAuth2Token(req apistructs.OAuth2TokenInvalidateRequest) (*apistructs.OAuth2Token, error) {
+	return b.bdl.InvalidateOAuth2Token(req)
+}
+
 func NewBundleService() BundleService {
 	return &bundleServiceImpl{
 		bdl: bundle.New(
