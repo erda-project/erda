@@ -28,6 +28,7 @@ import (
 	"github.com/erda-project/erda/internal/apps/dop/services/apierrors"
 	"github.com/erda-project/erda/internal/apps/dop/services/code_coverage"
 	"github.com/erda-project/erda/pkg/http/httpserver"
+	"github.com/erda-project/erda/pkg/http/httputil"
 )
 
 func TestEndpoints_GetCodeCoverageRecordStatus(t *testing.T) {
@@ -47,6 +48,7 @@ func TestEndpoints_GetCodeCoverageRecordStatus(t *testing.T) {
 			args: args{
 				ctx: context.Background(),
 				r: &http.Request{
+					Header: http.Header{httputil.InternalHeader: {"erda-server"}},
 					URL: &url.URL{
 						RawQuery: "",
 					},
@@ -61,6 +63,7 @@ func TestEndpoints_GetCodeCoverageRecordStatus(t *testing.T) {
 			args: args{
 				ctx: context.Background(),
 				r: &http.Request{
+					Header: http.Header{httputil.InternalHeader: {"erda-server"}},
 					URL: &url.URL{
 						RawQuery: "projectID=1",
 					},
